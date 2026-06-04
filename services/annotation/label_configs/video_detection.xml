@@ -1,0 +1,7 @@
+<View>
+  <Video name="video" value="$video" framerate="25"/>
+  <VideoRectangle name="bbox" toName="video"/>
+  <Labels name="labels" toName="video">
+    <!-- 类别标签由代码动态注入 -->
+  </Labels>
+</View>

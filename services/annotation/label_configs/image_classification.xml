@@ -1,0 +1,6 @@
+<View>
+  <Image name="image" value="$image"/>
+  <Choices name="class" toName="image" choice="single">
+    <!-- 类别标签由代码动态注入 -->
+  </Choices>
+</View>

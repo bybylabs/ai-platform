@@ -1,0 +1,50 @@
+# 环境变量（不提交）
+.env
+.env.local
+
+# conda 环境目录（项目级）
+.envs/
+
+# 模型权重文件（大型二进制，不提交）
+services/ml-backends/**/weights/*.pt
+services/ml-backends/**/weights/*.pth
+services/ml-backends/**/weights/*.onnx
+services/ml-backends/**/weights/**/*.pth
+services/ml-backends/**/weights/**/*.pt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node.js / 前端
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
+
+# 临时文件 / 日志
+*.tmp
+*.log
+*.swp
+*.swo
+
+# Claude Code 本地配置
+.claude/
+
+# IDE
+.vscode/
+.idea/
+*.code-workspace
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,6 @@
+<View>
+  <Image name="image" value="$image"/>
+  <RectangleLabels name="bbox" toName="image" strokeWidth="3">
+    <!-- 类别标签由代码动态注入 -->
+  </RectangleLabels>
+</View>

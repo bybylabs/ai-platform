@@ -1,0 +1,257 @@
+version: '3.8'
+
+services:
+  # ── 基础设施 ─────────────────────────────────────
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: ai_platform
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - ai-platform-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ai_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongodb:
+    image: mongo:6
+    volumes:
+      - mongodb-data:/data/db
+    ports:
+      - "27017:27017"
+    networks:
+      - ai-platform-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    networks:
+      - ai-platform-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:latest
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
+      --default-artifact-root s3://models/
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - ai-platform-net
+
+  # ── 标注工具 ─────────────────────────────────────
+  label-studio:
+    image: heartexlabs/label-studio:latest
+    environment:
+      LABEL_STUDIO_HOST: http://localhost:8080
+      DJANGO_DB: default
+      POSTGRE_NAME: label_studio
+      POSTGRE_USER: ${POSTGRES_USER}
+      POSTGRE_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRE_HOST: postgres
+      LABEL_STUDIO_DEFAULT_THEME: light
+      # 解决 iframe 跨域嵌入问题（必须配置）
+      LABEL_STUDIO_SESSION_COOKIE_SAMESITE: None
+      LABEL_STUDIO_SESSION_COOKIE_SECURE: "false"
+      LABEL_STUDIO_CORS_ALLOWED_ORIGINS: "http://localhost:3000"
+    volumes:
+      - label-studio-data:/label-studio/data
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - ai-platform-net
+
+  # ── ML Backend 服务群 ────────────────────────────
+  image-annotator:
+    build: ./services/ml-backends/image-annotator
+    ports:
+      - "9101:9101"
+    networks:
+      - ai-platform-net
+
+  video-annotator:
+    build: ./services/ml-backends/video-annotator
+    ports:
+      - "9102:9102"
+    networks:
+      - ai-platform-net
+
+  radar-annotator:
+    build: ./services/ml-backends/radar-annotator
+    ports:
+      - "9103:9103"
+    networks:
+      - ai-platform-net
+
+  gan-augmentor:
+    build: ./services/ml-backends/gan-augmentor
+    ports:
+      - "9104:9104"
+    networks:
+      - ai-platform-net
+
+  # ── 平台服务 ─────────────────────────────────────
+  gateway:
+    build: ./services/gateway
+    env_file: .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - ai-platform-net
+
+  radar-preprocess:
+    build: ./services/radar-preprocess
+    env_file: .env
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - ai-platform-net
+
+  annotation:
+    build: ./services/annotation
+    env_file: .env
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      label-studio:
+        condition: service_started
+    networks:
+      - ai-platform-net
+
+  augmentation:
+    build: ./services/augmentation
+    env_file: .env
+    ports:
+      - "8003:8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - ai-platform-net
+
+  dataset-manager:
+    build: ./services/dataset-manager
+    env_file: .env
+    environment:
+      FIFTYONE_DATABASE_URI: mongodb://mongodb:27017
+    ports:
+      - "8004:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    networks:
+      - ai-platform-net
+
+  fiftyone-app:
+    build: ./services/dataset-manager
+    env_file: .env
+    environment:
+      FIFTYONE_DATABASE_URI: mongodb://mongodb:27017
+      FIFTYONE_APP_MODE: "true"
+      FIFTYONE_APP_THEME: light
+    command: python -c "import fiftyone as fo; fo.launch_app(port=5151, remote=True)"
+    ports:
+      - "5151:5151"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - ai-platform-net
+
+  training-manager:
+    build: ./services/training-manager
+    env_file: .env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - training-tmp:/tmp/datasets
+    ports:
+      - "8005:8005"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+    networks:
+      - ai-platform-net
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - gateway
+    networks:
+      - ai-platform-net
+
+networks:
+  ai-platform-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  mongodb-data:
+  minio-data:
+  label-studio-data:
+  training-tmp:
